@@ -32,7 +32,16 @@ const gameState = {
     selectedTower: null,
     placingTower: false,
     maxWaves: 20,
-    powerUps: []
+    powerUps: [],
+    achievements: {
+        firstKill: false,
+        wave5: false,
+        wave10: false,
+        wave20: false,
+        bossKill: false,
+        perfectWave: false
+    },
+    nextWavePreview: []
 };
 
 // Game Objects
@@ -98,6 +107,18 @@ const towerTypes = {
         upgradeCost: 300,
         slowAmount: 0.5,
         slowDuration: 2000
+    },
+    cannon: {
+        name: 'Cannon Tower',
+        cost: 400,
+        damage: 80,
+        range: 150,
+        fireRate: 2000,
+        color: '#ff6b35',
+        icon: '💣',
+        upgradeCost: 450,
+        splashRadius: 60,
+        splashDamage: 0.5
     }
 };
 
@@ -496,6 +517,19 @@ class Tower {
                 type: this.type,
                 freeze: true
             });
+        } else if (this.type === 'cannon') {
+            // Cannon tower creates explosions
+            bullets.push({
+                x: this.x,
+                y: this.y,
+                target: this.target,
+                damage: this.stats.damage,
+                speed: 7,
+                angle: angle,
+                type: this.type,
+                splashRadius: this.stats.splashRadius,
+                splashDamage: this.stats.splashDamage
+            });
         } else {
             bullets.push({
                 x: this.x,
@@ -631,12 +665,79 @@ function updateUI() {
     }
 }
 
+// Check Achievements
+function checkAchievements(zombie) {
+    if (!gameState.achievements.firstKill) {
+        gameState.achievements.firstKill = true;
+        showAchievement('First Kill!', '🎯');
+    }
+    
+    if (zombie.type === 'boss' && !gameState.achievements.bossKill) {
+        gameState.achievements.bossKill = true;
+        showAchievement('Boss Slayer!', '👑');
+    }
+}
+
+function showAchievement(title, icon) {
+    const achievementDiv = document.createElement('div');
+    achievementDiv.className = 'achievement-notification';
+    achievementDiv.innerHTML = `<div class="achievement-content">${icon} ${title}</div>`;
+    document.body.appendChild(achievementDiv);
+    
+    setTimeout(() => {
+        achievementDiv.classList.add('show');
+    }, 10);
+    
+    setTimeout(() => {
+        achievementDiv.classList.remove('show');
+        setTimeout(() => achievementDiv.remove(), 500);
+    }, 3000);
+}
+
+// Generate Wave Preview
+function generateWavePreview(wave) {
+    const baseCount = 7;
+    const zombieCount = baseCount + Math.floor(wave * 1.8);
+    const preview = { normal: 0, fast: 0, tank: 0, boss: 0 };
+    
+    for (let i = 0; i < zombieCount; i++) {
+        if (wave % 5 === 0 && i === Math.floor(zombieCount / 2)) {
+            preview.boss = 1;
+        } else {
+            const rand = Math.random();
+            if (rand < 0.18 && wave >= 3) {
+                preview.tank++;
+            } else if (rand < 0.45 && wave >= 2) {
+                preview.fast++;
+            } else {
+                preview.normal++;
+            }
+        }
+    }
+    
+    return preview;
+}
+
 // Start Wave
 function startWave() {
     if (gameState.waveActive) return;
     if (gameState.wave > gameState.maxWaves) {
         showVictory();
         return;
+    }
+    
+    // Check wave achievements
+    if (gameState.wave === 5 && !gameState.achievements.wave5) {
+        gameState.achievements.wave5 = true;
+        showAchievement('Wave 5 Complete!', '⭐');
+    }
+    if (gameState.wave === 10 && !gameState.achievements.wave10) {
+        gameState.achievements.wave10 = true;
+        showAchievement('Wave 10 Complete!', '🌟');
+    }
+    if (gameState.wave === 20 && !gameState.achievements.wave20) {
+        gameState.achievements.wave20 = true;
+        showAchievement('Wave 20 Complete!', '💫');
     }
     
     gameState.waveActive = true;
@@ -668,6 +769,7 @@ function startWave() {
     }
     
     document.getElementById('waveStatus').textContent = `Wave ${gameState.wave} in progress`;
+    updateWavePreview();
     
     setTimeout(() => {
         gameState.waveActive = false;
@@ -681,9 +783,29 @@ function startWave() {
                 showVictory();
             } else {
                 document.getElementById('waveStatus').textContent = `Wave ${gameState.wave} ready`;
+                updateWavePreview();
             }
         }
     }, spawnDelay + 3000);
+}
+
+// Update Wave Preview
+function updateWavePreview() {
+    if (gameState.waveActive || gameState.wave > gameState.maxWaves) {
+        document.getElementById('wavePreview').style.display = 'none';
+        return;
+    }
+    
+    const preview = generateWavePreview(gameState.wave);
+    let previewText = 'Next Wave: ';
+    const parts = [];
+    if (preview.normal > 0) parts.push(`${preview.normal} Normal`);
+    if (preview.fast > 0) parts.push(`${preview.fast} Fast`);
+    if (preview.tank > 0) parts.push(`${preview.tank} Tank`);
+    if (preview.boss > 0) parts.push('1 👑 Boss');
+    
+    document.getElementById('wavePreview').textContent = previewText + parts.join(', ');
+    document.getElementById('wavePreview').style.display = 'block';
 }
 
 // Game Loop
@@ -758,22 +880,60 @@ function gameLoop() {
             
             if (dist < 10) {
                 // Hit target
-                if (bullet.target.takeDamage(bullet.damage)) {
-                    // Zombie killed
-                    gameState.money += bullet.target.reward;
-                    gameState.score += bullet.target.reward * 10;
+                const hitX = bullet.target.x;
+                const hitY = bullet.target.y;
+                
+                // Cannon tower creates explosion
+                if (bullet.type === 'cannon') {
+                    const splashDamage = bullet.damage * bullet.splashDamage;
+                    explosions.push(new Explosion(hitX, hitY, bullet.splashRadius, splashDamage));
+                    createParticles(hitX, hitY, '#ff6b35', 25);
                     
-                    // Chance to drop power-up
-                    if (Math.random() < 0.15) {
-                        const types = ['money', 'health', 'speed'];
-                        const type = types[Math.floor(Math.random() * types.length)];
-                        gameState.powerUps.push(new PowerUp(bullet.target.x, bullet.target.y, type));
+                    // Damage all zombies in splash radius
+                    for (const zombie of zombies) {
+                        const dx = zombie.x - hitX;
+                        const dy = zombie.y - hitY;
+                        const splashDist = Math.sqrt(dx * dx + dy * dy);
+                        if (splashDist < bullet.splashRadius) {
+                            const damage = bullet.damage * (1 - splashDist / bullet.splashRadius);
+                            if (zombie.takeDamage(damage)) {
+                                gameState.money += zombie.reward;
+                                gameState.score += zombie.reward * 10;
+                                checkAchievements(zombie);
+                                
+                                if (Math.random() < 0.15) {
+                                    const types = ['money', 'health', 'speed'];
+                                    const type = types[Math.floor(Math.random() * types.length)];
+                                    gameState.powerUps.push(new PowerUp(zombie.x, zombie.y, type));
+                                }
+                                
+                                createParticles(zombie.x, zombie.y, zombie.type === 'tank' ? '#8b4513' : zombie.type === 'boss' ? '#8b0000' : '#4a4a4a', 20);
+                                floatingTexts.push(new FloatingText(zombie.x, zombie.y - 30, `+$${zombie.reward}`, '#00ff00'));
+                                const index = zombies.indexOf(zombie);
+                                if (index > -1) zombies.splice(index, 1);
+                            }
+                        }
                     }
-                    
-                    createParticles(bullet.target.x, bullet.target.y, bullet.target.type === 'tank' ? '#8b4513' : bullet.target.type === 'boss' ? '#8b0000' : '#4a4a4a', 20);
-                    floatingTexts.push(new FloatingText(bullet.target.x, bullet.target.y - 30, `+$${bullet.target.reward}`, '#00ff00'));
-                    const index = zombies.indexOf(bullet.target);
-                    if (index > -1) zombies.splice(index, 1);
+                } else {
+                    // Regular bullet
+                    if (bullet.target.takeDamage(bullet.damage)) {
+                        // Zombie killed
+                        gameState.money += bullet.target.reward;
+                        gameState.score += bullet.target.reward * 10;
+                        checkAchievements(bullet.target);
+                        
+                        // Chance to drop power-up
+                        if (Math.random() < 0.15) {
+                            const types = ['money', 'health', 'speed'];
+                            const type = types[Math.floor(Math.random() * types.length)];
+                            gameState.powerUps.push(new PowerUp(bullet.target.x, bullet.target.y, type));
+                        }
+                        
+                        createParticles(bullet.target.x, bullet.target.y, bullet.target.type === 'tank' ? '#8b4513' : bullet.target.type === 'boss' ? '#8b0000' : '#4a4a4a', 20);
+                        floatingTexts.push(new FloatingText(bullet.target.x, bullet.target.y - 30, `+$${bullet.target.reward}`, '#00ff00'));
+                        const index = zombies.indexOf(bullet.target);
+                        if (index > -1) zombies.splice(index, 1);
+                    }
                 }
                 bullets.splice(i, 1);
             } else {
@@ -825,21 +985,24 @@ function gameLoop() {
     // Draw particles
     particles.forEach(particle => particle.draw());
     
-    // Draw bullets
-    bullets.forEach(bullet => {
-        const gradient = ctx.createRadialGradient(bullet.x, bullet.y, 0, bullet.x, bullet.y, 7);
-        if (bullet.freeze) {
-            gradient.addColorStop(0, '#00bfff');
-            gradient.addColorStop(1, '#0080ff');
-        } else {
-            gradient.addColorStop(0, '#ffff00');
-            gradient.addColorStop(1, '#ff8800');
-        }
-        ctx.fillStyle = gradient;
-        ctx.beginPath();
-        ctx.arc(bullet.x, bullet.y, 6, 0, Math.PI * 2);
-        ctx.fill();
-    });
+        // Draw bullets
+        bullets.forEach(bullet => {
+            const gradient = ctx.createRadialGradient(bullet.x, bullet.y, 0, bullet.x, bullet.y, 7);
+            if (bullet.freeze) {
+                gradient.addColorStop(0, '#00bfff');
+                gradient.addColorStop(1, '#0080ff');
+            } else if (bullet.type === 'cannon') {
+                gradient.addColorStop(0, '#ff6b35');
+                gradient.addColorStop(1, '#ff4500');
+            } else {
+                gradient.addColorStop(0, '#ffff00');
+                gradient.addColorStop(1, '#ff8800');
+            }
+            ctx.fillStyle = gradient;
+            ctx.beginPath();
+            ctx.arc(bullet.x, bullet.y, bullet.type === 'cannon' ? 8 : 6, 0, Math.PI * 2);
+            ctx.fill();
+        });
     
     // Draw power-ups
     gameState.powerUps.forEach(powerUp => powerUp.draw());
@@ -1081,4 +1244,5 @@ function showVictory() {
 
 // Initialize
 updateUI();
+updateWavePreview();
 gameLoop();

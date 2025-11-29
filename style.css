@@ -323,3 +323,27 @@ button {
     fill: none;
 }
 
+/* Achievement Notifications */
+.achievement-notification {
+    position: fixed;
+    top: 20px;
+    right: -400px;
+    z-index: 2000;
+    transition: right 0.5s ease;
+}
+
+.achievement-notification.show {
+    right: 20px;
+}
+
+.achievement-content {
+    background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+    color: white;
+    padding: 15px 25px;
+    border-radius: 10px;
+    box-shadow: 0 5px 20px rgba(0, 0, 0, 0.3);
+    font-size: 18px;
+    font-weight: bold;
+    border: 2px solid #ffd700;
+}
+
