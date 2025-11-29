@@ -8,11 +8,12 @@ A fully-featured tower defense game built with HTML5 Canvas and JavaScript. Defe
 
 ### Core Gameplay
 - **Tower Defense Mechanics**: Place towers strategically along the zombie path
-- **4 Tower Types**: 
+- **5 Tower Types**: 
   - 🔫 Basic Tower - Balanced damage and range ($100)
   - ⚡ Rapid Tower - Fast firing rate ($200)
   - 🎯 Sniper Tower - High damage, long range ($300)
   - ❄️ Freeze Tower - Slows zombies, area control ($250)
+  - 💣 Cannon Tower - Area damage with explosions ($400)
 - **Tower Upgrades**: Upgrade towers up to level 3 for increased damage, range, and fire rate
 - **Tower Selling**: Sell towers for 70% refund to reposition strategically
 - **Zombie Variants**:
@@ -34,6 +35,9 @@ A fully-featured tower defense game built with HTML5 Canvas and JavaScript. Defe
 - **Visual Feedback**: Floating damage numbers, money rewards, and upgrade notifications
 - **Health System**: Color-coded health bars (green/yellow/red) for all zombies
 - **High Score Tracking**: LocalStorage saves your best score
+- **Achievement System**: Unlock achievements for milestones (First Kill, Wave 5/10/20, Boss Slayer)
+- **Wave Preview**: See what zombies are coming in the next wave
+- **Area Damage**: Cannon tower creates explosions that damage multiple zombies
 - **Score System**: Earn points for defeating zombies, displayed with number formatting
 - **Lives System**: Lose lives when zombies reach the end (start with 20 lives)
 - **Tower Selection**: Click towers to view range, upgrade, or sell options
