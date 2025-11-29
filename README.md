@@ -9,23 +9,28 @@ A fully-featured tower defense game built with HTML5 Canvas and JavaScript. Defe
 ### Core Gameplay
 - **Tower Defense Mechanics**: Place towers strategically along the zombie path
 - **Multiple Tower Types**: 
-  - 🔫 Basic Tower - Balanced damage and range
-  - ⚡ Rapid Tower - Fast firing rate
-  - 🎯 Sniper Tower - High damage, long range
+  - 🔫 Basic Tower - Balanced damage and range ($100)
+  - ⚡ Rapid Tower - Fast firing rate ($200)
+  - 🎯 Sniper Tower - High damage, long range ($300)
+- **Tower Upgrades**: Upgrade towers up to level 3 for increased damage, range, and fire rate
 - **Zombie Variants**:
-  - Normal zombies - Standard enemies
-  - Fast zombies - Quick but weak
-  - Tank zombies - Slow but heavily armored
-- **Wave System**: Progressively difficult waves with increasing zombie counts
-- **Resource Management**: Earn money by defeating zombies, spend wisely on towers
+  - Normal zombies - Standard enemies (60 HP, $25 reward)
+  - Fast zombies - Quick but weak (35 HP, $18 reward)
+  - Tank zombies - Slow but heavily armored (180 HP, $35 reward)
+- **Wave System**: 15 progressively difficult waves with increasing zombie counts
+- **Resource Management**: Earn money by defeating zombies, spend wisely on towers and upgrades
 
 ### Game Features
-- **Real-time Combat**: Bullets track and hit targets dynamically
-- **Health System**: Zombies have health bars, towers have range indicators
-- **Score System**: Earn points for defeating zombies
-- **Lives System**: Lose lives when zombies reach the end
-- **Game Speed Control**: 1x and 2x speed options
-- **Pause/Resume**: Full game control
+- **Real-time Combat**: Bullets track and hit targets dynamically with visual trails
+- **Particle Effects**: Explosive particle effects when zombies die or towers fire
+- **Visual Feedback**: Floating damage numbers, money rewards, and upgrade notifications
+- **Health System**: Color-coded health bars (green/yellow/red) for all zombies
+- **Score System**: Earn points for defeating zombies, displayed with number formatting
+- **Lives System**: Lose lives when zombies reach the end (start with 20 lives)
+- **Tower Selection**: Click towers to view range and upgrade options
+- **Game Speed Control**: 1x and 2x speed options for faster gameplay
+- **Pause/Resume**: Full game control with pause functionality
+- **Victory Condition**: Survive all 15 waves to win
 - **Responsive Design**: Works on desktop and mobile devices
 
 ### Technical Features
