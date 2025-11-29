@@ -1,0 +1,101 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>Zombie Tower Defense</title>
+    <link rel="stylesheet" href="style.css">
+</head>
+<body>
+    <div class="game-wrapper">
+        <div class="game-header">
+            <div class="header-left">
+                <h1>🧟 Zombie Tower Defense</h1>
+            </div>
+            <div class="header-right">
+                <div class="stat">
+                    <span class="stat-label">Wave:</span>
+                    <span id="waveNumber">1</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Lives:</span>
+                    <span id="lives">20</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Money:</span>
+                    <span id="money">$500</span>
+                </div>
+                <div class="stat">
+                    <span class="stat-label">Score:</span>
+                    <span id="score">0</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="game-container">
+            <canvas id="gameCanvas"></canvas>
+            
+            <div class="sidebar">
+                <div class="tower-shop">
+                    <h3>Build Towers</h3>
+                    <div class="tower-option" data-tower="basic">
+                        <div class="tower-icon">🔫</div>
+                        <div class="tower-info">
+                            <div class="tower-name">Basic Tower</div>
+                            <div class="tower-cost">$100</div>
+                        </div>
+                    </div>
+                    <div class="tower-option" data-tower="rapid">
+                        <div class="tower-icon">⚡</div>
+                        <div class="tower-info">
+                            <div class="tower-name">Rapid Tower</div>
+                            <div class="tower-cost">$200</div>
+                        </div>
+                    </div>
+                    <div class="tower-option" data-tower="sniper">
+                        <div class="tower-icon">🎯</div>
+                        <div class="tower-info">
+                            <div class="tower-name">Sniper Tower</div>
+                            <div class="tower-cost">$300</div>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="game-controls">
+                    <button id="startWaveBtn" class="btn-primary">Start Wave</button>
+                    <button id="pauseBtn" class="btn-secondary">Pause</button>
+                    <button id="speedBtn" class="btn-secondary">Speed: 1x</button>
+                </div>
+
+                <div class="wave-info">
+                    <h3>Wave Info</h3>
+                    <div id="waveStatus">Ready to start</div>
+                    <div id="zombiesRemaining">Zombies: 0</div>
+                </div>
+            </div>
+        </div>
+
+        <div id="gameOver" class="modal hidden">
+            <div class="modal-content">
+                <h2>Game Over!</h2>
+                <p>You survived <span id="finalWave">0</span> waves</p>
+                <p>Final Score: <span id="finalScore">0</span></p>
+                <button id="restartBtn" class="btn-primary">Play Again</button>
+            </div>
+        </div>
+
+        <div id="victory" class="modal hidden">
+            <div class="modal-content">
+                <h2>Victory! 🎉</h2>
+                <p>You survived all waves!</p>
+                <p>Final Score: <span id="victoryScore">0</span></p>
+                <button id="victoryRestartBtn" class="btn-primary">Play Again</button>
+            </div>
+        </div>
+    </div>
+
+    <script src="game.js"></script>
+</body>
+</html>
+
