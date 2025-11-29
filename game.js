@@ -6,6 +6,20 @@ const ctx = canvas.getContext('2d');
 canvas.width = 800;
 canvas.height = 600;
 
+// High Score Management
+function getHighScore() {
+    return parseInt(localStorage.getItem('zombieTDHighScore') || '0');
+}
+
+function setHighScore(score) {
+    const current = getHighScore();
+    if (score > current) {
+        localStorage.setItem('zombieTDHighScore', score.toString());
+        return true;
+    }
+    return false;
+}
+
 // Game State
 const gameState = {
     paused: false,
@@ -17,7 +31,8 @@ const gameState = {
     waveActive: false,
     selectedTower: null,
     placingTower: false,
-    maxWaves: 15
+    maxWaves: 20,
+    powerUps: []
 };
 
 // Game Objects
@@ -26,6 +41,7 @@ const towers = [];
 const bullets = [];
 const particles = [];
 const floatingTexts = [];
+const explosions = [];
 
 // Path for zombies (more interesting path)
 const path = [
@@ -70,27 +86,136 @@ const towerTypes = {
         color: '#4ae24a',
         icon: '🎯',
         upgradeCost: 350
+    },
+    freeze: {
+        name: 'Freeze Tower',
+        cost: 250,
+        damage: 10,
+        range: 140,
+        fireRate: 1200,
+        color: '#00bfff',
+        icon: '❄️',
+        upgradeCost: 300,
+        slowAmount: 0.5,
+        slowDuration: 2000
     }
 };
 
-// Particle Class
-class Particle {
-    constructor(x, y, color) {
+// Explosion Class
+class Explosion {
+    constructor(x, y, radius, damage) {
         this.x = x;
         this.y = y;
-        this.vx = (Math.random() - 0.5) * 4;
-        this.vy = (Math.random() - 0.5) * 4;
+        this.radius = radius;
+        this.maxRadius = radius;
+        this.damage = damage;
         this.life = 1.0;
-        this.decay = 0.02;
+    }
+
+    update() {
+        this.life -= 0.05;
+        this.radius = this.maxRadius * (1 - this.life);
+        return this.life > 0;
+    }
+
+    draw() {
+        const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, this.radius);
+        gradient.addColorStop(0, 'rgba(255, 200, 0, 0.8)');
+        gradient.addColorStop(0.5, 'rgba(255, 100, 0, 0.4)');
+        gradient.addColorStop(1, 'rgba(255, 0, 0, 0)');
+        
+        ctx.fillStyle = gradient;
+        ctx.beginPath();
+        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.fill();
+    }
+
+    checkHit(zombie) {
+        const dx = zombie.x - this.x;
+        const dy = zombie.y - this.y;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        return dist < this.radius;
+    }
+}
+
+// Power-Up Class
+class PowerUp {
+    constructor(x, y, type) {
+        this.x = x;
+        this.y = y;
+        this.type = type; // 'money', 'health', 'speed'
+        this.radius = 15;
+        this.life = 10; // seconds
+        this.rotation = 0;
+        this.pulse = 0;
+    }
+
+    update() {
+        this.life -= 0.016;
+        this.rotation += 0.1;
+        this.pulse = Math.sin(Date.now() / 200) * 0.2 + 1;
+        return this.life > 0;
+    }
+
+    draw() {
+        const size = this.radius * this.pulse;
+        
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.rotation);
+        
+        const icons = {
+            'money': '💰',
+            'health': '❤️',
+            'speed': '⚡'
+        };
+        
+        ctx.font = `${20 * this.pulse}px Arial`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(icons[this.type] || '?', 0, 0);
+        
+        ctx.restore();
+    }
+
+    collect() {
+        switch(this.type) {
+            case 'money':
+                gameState.money += 100;
+                floatingTexts.push(new FloatingText(this.x, this.y, '+$100', '#00ff00'));
+                break;
+            case 'health':
+                gameState.lives = Math.min(20, gameState.lives + 5);
+                floatingTexts.push(new FloatingText(this.x, this.y, '+5 Lives', '#ff0000'));
+                break;
+            case 'speed':
+                gameState.gameSpeed = Math.min(3, gameState.gameSpeed + 0.5);
+                floatingTexts.push(new FloatingText(this.x, this.y, 'Speed +', '#00bfff'));
+                break;
+        }
+        updateUI();
+    }
+}
+
+// Particle Class
+class Particle {
+    constructor(x, y, color, size = null) {
+        this.x = x;
+        this.y = y;
+        this.vx = (Math.random() - 0.5) * 6;
+        this.vy = (Math.random() - 0.5) * 6;
+        this.life = 1.0;
+        this.decay = 0.015;
         this.color = color;
-        this.size = Math.random() * 4 + 2;
+        this.size = size || Math.random() * 4 + 2;
     }
 
     update() {
         this.x += this.vx;
         this.y += this.vy;
         this.life -= this.decay;
-        this.vy += 0.1; // Gravity
+        this.vy += 0.1;
+        this.vx *= 0.98;
         return this.life > 0;
     }
 
@@ -112,20 +237,25 @@ class FloatingText {
         this.text = text;
         this.color = color;
         this.life = 1.0;
-        this.vy = -1;
+        this.vy = -1.5;
+        this.size = 16;
     }
 
     update() {
         this.y += this.vy;
         this.life -= 0.02;
+        this.size += 0.2;
         return this.life > 0;
     }
 
     draw() {
         ctx.globalAlpha = this.life;
         ctx.fillStyle = this.color;
-        ctx.font = 'bold 16px Arial';
+        ctx.font = `bold ${this.size}px Arial`;
         ctx.textAlign = 'center';
+        ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.lineWidth = 2;
+        ctx.strokeText(this.text, this.x, this.y);
         ctx.fillText(this.text, this.x, this.y);
         ctx.globalAlpha = 1;
     }
@@ -138,24 +268,36 @@ class Zombie {
         this.x = path[0].x;
         this.y = path[0].y;
         this.progress = 0;
-        this.radius = 15;
-        this.health = type === 'fast' ? 35 : type === 'tank' ? 180 : 60;
+        this.radius = type === 'boss' ? 25 : 15;
+        this.baseHealth = type === 'fast' ? 40 : type === 'tank' ? 200 : type === 'boss' ? 500 : 65;
+        this.health = this.baseHealth;
         this.maxHealth = this.health;
-        this.speed = type === 'fast' ? 0.9 : type === 'tank' ? 0.25 : 0.55;
+        this.baseSpeed = type === 'fast' ? 0.9 : type === 'tank' ? 0.25 : type === 'boss' ? 0.4 : 0.55;
+        this.speed = this.baseSpeed;
         this.type = type;
-        this.reward = type === 'fast' ? 18 : type === 'tank' ? 35 : 25;
+        this.reward = type === 'fast' ? 20 : type === 'tank' ? 40 : type === 'boss' ? 150 : 30;
         this.hitFlash = 0;
+        this.slowTimer = 0;
+        this.animationFrame = 0;
     }
 
     update() {
         if (this.pathIndex >= path.length - 1) {
             gameState.lives--;
-            createParticles(this.x, this.y, '#ff0000', 5);
+            createParticles(this.x, this.y, '#ff0000', 8);
             updateUI();
             if (gameState.lives <= 0) {
                 endGame();
             }
             return false;
+        }
+
+        // Handle slow effect
+        if (this.slowTimer > 0) {
+            this.slowTimer -= 16;
+            this.speed = this.baseSpeed * 0.4;
+        } else {
+            this.speed = this.baseSpeed;
         }
 
         const current = path[this.pathIndex];
@@ -177,55 +319,79 @@ class Zombie {
         this.y = current.y + dy * ratio;
 
         if (this.hitFlash > 0) this.hitFlash -= 0.1;
+        this.animationFrame += 0.1;
 
         return true;
     }
 
+    applySlow(duration) {
+        this.slowTimer = Math.max(this.slowTimer, duration);
+    }
+
     draw() {
-        // Draw zombie shadow
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
+        // Draw shadow
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.4)';
         ctx.beginPath();
-        ctx.ellipse(this.x, this.y + this.radius + 2, this.radius * 0.8, this.radius * 0.4, 0, 0, Math.PI * 2);
+        ctx.ellipse(this.x, this.y + this.radius + 3, this.radius * 0.9, this.radius * 0.5, 0, 0, Math.PI * 2);
         ctx.fill();
 
-        // Draw zombie body with flash effect
+        // Draw slow effect
+        if (this.slowTimer > 0) {
+            ctx.strokeStyle = 'rgba(0, 191, 255, 0.6)';
+            ctx.lineWidth = 3;
+            ctx.beginPath();
+            ctx.arc(this.x, this.y, this.radius + 5, 0, Math.PI * 2);
+            ctx.stroke();
+        }
+
+        // Draw zombie body
         const flashColor = this.hitFlash > 0 ? '#ffffff' : 
                           this.type === 'tank' ? '#8b4513' : 
-                          this.type === 'fast' ? '#ff6b6b' : '#4a4a4a';
+                          this.type === 'fast' ? '#ff6b6b' :
+                          this.type === 'boss' ? '#8b0000' : '#4a4a4a';
+        
+        // Boss zombie has pulsing effect
+        const size = this.type === 'boss' ? this.radius * (1 + Math.sin(this.animationFrame) * 0.1) : this.radius;
         
         ctx.fillStyle = flashColor;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+        ctx.arc(this.x, this.y, size, 0, Math.PI * 2);
         ctx.fill();
         
-        // Draw zombie outline
         ctx.strokeStyle = '#1a1a1a';
-        ctx.lineWidth = 2;
+        ctx.lineWidth = this.type === 'boss' ? 4 : 2;
         ctx.stroke();
 
         // Draw zombie eyes
+        const eyeOffset = this.type === 'boss' ? 8 : 5;
+        const eyeSize = this.type === 'boss' ? 5 : 3;
         ctx.fillStyle = '#ff0000';
         ctx.beginPath();
-        ctx.arc(this.x - 5, this.y - 3, 3, 0, Math.PI * 2);
-        ctx.arc(this.x + 5, this.y - 3, 3, 0, Math.PI * 2);
+        ctx.arc(this.x - eyeOffset, this.y - 3, eyeSize, 0, Math.PI * 2);
+        ctx.arc(this.x + eyeOffset, this.y - 3, eyeSize, 0, Math.PI * 2);
         ctx.fill();
+
+        // Boss crown
+        if (this.type === 'boss') {
+            ctx.fillStyle = '#ffd700';
+            ctx.font = '20px Arial';
+            ctx.textAlign = 'center';
+            ctx.fillText('👑', this.x, this.y - this.radius - 15);
+        }
         
         // Draw health bar
-        const barWidth = this.radius * 2.5;
-        const barHeight = 5;
-        const barY = this.y - this.radius - 15;
+        const barWidth = this.radius * 3;
+        const barHeight = this.type === 'boss' ? 7 : 5;
+        const barY = this.y - this.radius - (this.type === 'boss' ? 25 : 15);
         
-        // Health bar background
-        ctx.fillStyle = 'rgba(0, 0, 0, 0.5)';
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.6)';
         ctx.fillRect(this.x - barWidth/2, barY, barWidth, barHeight);
         
-        // Health bar fill
         const healthPercent = this.health / this.maxHealth;
         const healthColor = healthPercent > 0.6 ? '#00ff00' : healthPercent > 0.3 ? '#ffff00' : '#ff0000';
         ctx.fillStyle = healthColor;
         ctx.fillRect(this.x - barWidth/2, barY, barWidth * healthPercent, barHeight);
         
-        // Health bar border
         ctx.strokeStyle = '#fff';
         ctx.lineWidth = 1;
         ctx.strokeRect(this.x - barWidth/2, barY, barWidth, barHeight);
@@ -234,7 +400,7 @@ class Zombie {
     takeDamage(damage) {
         this.health -= damage;
         this.hitFlash = 1.0;
-        createParticles(this.x, this.y, '#ffff00', 3);
+        createParticles(this.x, this.y, '#ffff00', 4);
         floatingTexts.push(new FloatingText(this.x, this.y - 20, `-${damage}`, '#ff6b6b'));
         return this.health <= 0;
     }
@@ -252,6 +418,7 @@ class Tower {
         this.target = null;
         this.level = 1;
         this.maxLevel = 3;
+        this.rotation = 0;
     }
 
     upgrade() {
@@ -260,11 +427,12 @@ class Tower {
         if (gameState.money >= upgradeCost) {
             gameState.money -= upgradeCost;
             this.level++;
-            this.stats.damage = Math.floor(this.stats.damage * 1.5);
-            this.stats.range = Math.floor(this.stats.range * 1.1);
-            this.stats.fireRate = Math.floor(this.stats.fireRate * 0.9);
+            this.stats.damage = Math.floor(this.stats.damage * 1.6);
+            this.stats.range = Math.floor(this.stats.range * 1.15);
+            this.stats.fireRate = Math.floor(this.stats.fireRate * 0.85);
             this.radius = this.stats.range;
-            createParticles(this.x, this.y, '#00ff00', 10);
+            createParticles(this.x, this.y, '#00ff00', 15);
+            floatingTexts.push(new FloatingText(this.x, this.y - 30, 'UPGRADED!', '#00ff00'));
             updateUI();
             return true;
         }
@@ -278,7 +446,7 @@ class Tower {
     update() {
         if (gameState.paused) return;
 
-        // Find target (closest zombie)
+        // Find target
         this.target = null;
         let closestDist = this.radius;
         
@@ -291,6 +459,13 @@ class Tower {
                 closestDist = dist;
                 this.target = zombie;
             }
+        }
+
+        // Rotate towards target
+        if (this.target) {
+            const dx = this.target.x - this.x;
+            const dy = this.target.y - this.y;
+            this.rotation = Math.atan2(dy, dx);
         }
 
         // Shoot at target
@@ -308,24 +483,38 @@ class Tower {
         const dy = this.target.y - this.y;
         const angle = Math.atan2(dy, dx);
         
-        bullets.push({
-            x: this.x,
-            y: this.y,
-            target: this.target,
-            damage: this.stats.damage,
-            speed: 10,
-            angle: angle,
-            type: this.type
-        });
+        if (this.type === 'freeze') {
+            // Freeze tower slows zombies
+            this.target.applySlow(this.stats.slowDuration);
+            bullets.push({
+                x: this.x,
+                y: this.y,
+                target: this.target,
+                damage: this.stats.damage,
+                speed: 8,
+                angle: angle,
+                type: this.type,
+                freeze: true
+            });
+        } else {
+            bullets.push({
+                x: this.x,
+                y: this.y,
+                target: this.target,
+                damage: this.stats.damage,
+                speed: 10,
+                angle: angle,
+                type: this.type
+            });
+        }
 
-        // Muzzle flash
-        createParticles(this.x, this.y, '#ffff00', 2);
+        createParticles(this.x, this.y, '#ffff00', 3);
     }
 
     draw() {
         // Draw range circle when selected
         if (gameState.selectedTower === this) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.4)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.5)';
             ctx.lineWidth = 2;
             ctx.setLineDash([5, 5]);
             ctx.beginPath();
@@ -334,39 +523,47 @@ class Tower {
             ctx.setLineDash([]);
         }
 
-        // Draw tower base (gradient effect)
-        const gradient = ctx.createRadialGradient(this.x, this.y, 0, this.x, this.y, 25);
+        // Draw tower base with rotation
+        ctx.save();
+        ctx.translate(this.x, this.y);
+        ctx.rotate(this.target ? this.rotation : 0);
+        
+        const gradient = ctx.createRadialGradient(0, 0, 0, 0, 0, 25);
         gradient.addColorStop(0, this.stats.color);
         gradient.addColorStop(1, this.darkenColor(this.stats.color, 0.3));
         
         ctx.fillStyle = gradient;
         ctx.beginPath();
-        ctx.arc(this.x, this.y, 22, 0, Math.PI * 2);
+        ctx.arc(0, 0, 24, 0, Math.PI * 2);
         ctx.fill();
         
-        // Draw tower border
         ctx.strokeStyle = '#1a1a1a';
         ctx.lineWidth = 3;
         ctx.stroke();
 
-        // Draw level indicator
-        if (this.level > 1) {
-            ctx.fillStyle = '#ffd700';
-            ctx.font = 'bold 12px Arial';
-            ctx.textAlign = 'center';
-            ctx.fillText(`L${this.level}`, this.x, this.y + 35);
-        }
-
         // Draw tower icon
-        ctx.font = '24px Arial';
+        ctx.font = '26px Arial';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillStyle = 'white';
-        ctx.fillText(this.stats.icon, this.x, this.y);
+        ctx.fillText(this.stats.icon, 0, 0);
+        
+        ctx.restore();
+
+        // Draw level indicator
+        if (this.level > 1) {
+            ctx.fillStyle = '#ffd700';
+            ctx.font = 'bold 14px Arial';
+            ctx.textAlign = 'center';
+            ctx.strokeStyle = '#000';
+            ctx.lineWidth = 2;
+            ctx.strokeText(`L${this.level}`, this.x, this.y + 38);
+            ctx.fillText(`L${this.level}`, this.x, this.y + 38);
+        }
 
         // Draw aiming line
         if (this.target) {
-            ctx.strokeStyle = 'rgba(255, 255, 255, 0.6)';
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.7)';
             ctx.lineWidth = 2;
             ctx.beginPath();
             ctx.moveTo(this.x, this.y);
@@ -397,13 +594,17 @@ function updateUI() {
     document.getElementById('lives').textContent = gameState.lives;
     document.getElementById('money').textContent = `$${gameState.money}`;
     document.getElementById('score').textContent = gameState.score.toLocaleString();
+    document.getElementById('highScore').textContent = getHighScore().toLocaleString();
     
     // Update tower costs
     document.querySelectorAll('.tower-option').forEach(option => {
         const type = option.dataset.tower;
-        const cost = towerTypes[type].cost;
+        if (!type) return;
+        const cost = towerTypes[type]?.cost || 0;
         const costElement = option.querySelector('.tower-cost');
-        costElement.textContent = `$${cost}`;
+        if (costElement) {
+            costElement.textContent = `$${cost}`;
+        }
         
         if (gameState.money < cost) {
             option.classList.add('disabled');
@@ -412,15 +613,21 @@ function updateUI() {
         }
     });
 
-    // Update upgrade button
+    // Update upgrade and sell buttons
     const upgradeBtn = document.getElementById('upgradeBtn');
+    const sellBtn = document.getElementById('sellBtn');
     if (gameState.selectedTower && gameState.selectedTower instanceof Tower) {
         const cost = gameState.selectedTower.getUpgradeCost();
         upgradeBtn.textContent = `Upgrade ($${cost})`;
         upgradeBtn.disabled = gameState.money < cost || gameState.selectedTower.level >= gameState.selectedTower.maxLevel;
         upgradeBtn.style.display = 'block';
+        
+        const refund = Math.floor(towerTypes[gameState.selectedTower.type].cost * 0.7);
+        sellBtn.textContent = `Sell ($${refund})`;
+        sellBtn.style.display = 'block';
     } else {
         upgradeBtn.style.display = 'none';
+        sellBtn.style.display = 'none';
     }
 }
 
@@ -433,22 +640,31 @@ function startWave() {
     }
     
     gameState.waveActive = true;
-    const baseCount = 6;
-    const zombieCount = baseCount + Math.floor(gameState.wave * 1.5);
+    const baseCount = 7;
+    const zombieCount = baseCount + Math.floor(gameState.wave * 1.8);
     
     let spawnDelay = 0;
+    let bossSpawned = false;
+    
     for (let i = 0; i < zombieCount; i++) {
         setTimeout(() => {
             let type = 'normal';
             const rand = Math.random();
-            if (rand < 0.15 && gameState.wave >= 3) {
+            
+            // Boss on waves 5, 10, 15, 20
+            if (!bossSpawned && (gameState.wave % 5 === 0) && i === Math.floor(zombieCount / 2)) {
+                type = 'boss';
+                bossSpawned = true;
+                floatingTexts.push(new FloatingText(canvas.width / 2, 100, '⚠️ BOSS ZOMBIE INCOMING! ⚠️', '#ff0000'));
+            } else if (rand < 0.18 && gameState.wave >= 3) {
                 type = 'tank';
-            } else if (rand < 0.4 && gameState.wave >= 2) {
+            } else if (rand < 0.45 && gameState.wave >= 2) {
                 type = 'fast';
             }
+            
             zombies.push(new Zombie(type));
         }, spawnDelay);
-        spawnDelay += 800;
+        spawnDelay += 700;
     }
     
     document.getElementById('waveStatus').textContent = `Wave ${gameState.wave} in progress`;
@@ -456,7 +672,7 @@ function startWave() {
     setTimeout(() => {
         gameState.waveActive = false;
         if (zombies.length === 0) {
-            const bonus = 100 + gameState.wave * 15;
+            const bonus = 120 + gameState.wave * 20;
             gameState.wave++;
             gameState.money += bonus;
             floatingTexts.push(new FloatingText(canvas.width / 2, 100, `Wave Complete! +$${bonus}`, '#00ff00'));
@@ -479,9 +695,9 @@ function gameLoop() {
     ctx.fillStyle = gradient;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     
-    // Draw path with better graphics
+    // Draw path
     ctx.strokeStyle = '#1a3309';
-    ctx.lineWidth = 50;
+    ctx.lineWidth = 52;
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
     ctx.beginPath();
@@ -492,17 +708,32 @@ function gameLoop() {
     ctx.stroke();
     
     ctx.strokeStyle = '#8b7355';
-    ctx.lineWidth = 42;
+    ctx.lineWidth = 44;
     ctx.stroke();
     
-    // Draw path center line
     ctx.strokeStyle = '#6b5b3d';
     ctx.lineWidth = 2;
-    ctx.setLineDash([10, 10]);
+    ctx.setLineDash([12, 12]);
     ctx.stroke();
     ctx.setLineDash([]);
     
     if (!gameState.paused) {
+        // Update explosions
+        for (let i = explosions.length - 1; i >= 0; i--) {
+            const explosion = explosions[i];
+            if (!explosion.update()) {
+                explosions.splice(i, 1);
+                continue;
+            }
+            
+            // Check for zombie hits
+            for (const zombie of zombies) {
+                if (explosion.checkHit(zombie)) {
+                    zombie.takeDamage(explosion.damage);
+                }
+            }
+        }
+        
         // Update zombies
         for (let i = zombies.length - 1; i >= 0; i--) {
             if (!zombies[i].update()) {
@@ -525,13 +756,21 @@ function gameLoop() {
             const dy = bullet.target.y - bullet.y;
             const dist = Math.sqrt(dx * dx + dy * dy);
             
-            if (dist < 8) {
+            if (dist < 10) {
                 // Hit target
                 if (bullet.target.takeDamage(bullet.damage)) {
                     // Zombie killed
                     gameState.money += bullet.target.reward;
                     gameState.score += bullet.target.reward * 10;
-                    createParticles(bullet.target.x, bullet.target.y, bullet.target.type === 'tank' ? '#8b4513' : '#4a4a4a', 15);
+                    
+                    // Chance to drop power-up
+                    if (Math.random() < 0.15) {
+                        const types = ['money', 'health', 'speed'];
+                        const type = types[Math.floor(Math.random() * types.length)];
+                        gameState.powerUps.push(new PowerUp(bullet.target.x, bullet.target.y, type));
+                    }
+                    
+                    createParticles(bullet.target.x, bullet.target.y, bullet.target.type === 'tank' ? '#8b4513' : bullet.target.type === 'boss' ? '#8b0000' : '#4a4a4a', 20);
                     floatingTexts.push(new FloatingText(bullet.target.x, bullet.target.y - 30, `+$${bullet.target.reward}`, '#00ff00'));
                     const index = zombies.indexOf(bullet.target);
                     if (index > -1) zombies.splice(index, 1);
@@ -556,23 +795,54 @@ function gameLoop() {
                 floatingTexts.splice(i, 1);
             }
         }
+
+        // Update power-ups
+        for (let i = gameState.powerUps.length - 1; i >= 0; i--) {
+            if (!gameState.powerUps[i].update()) {
+                gameState.powerUps.splice(i, 1);
+                continue;
+            }
+            
+            // Check collection
+            const powerUp = gameState.powerUps[i];
+            for (const tower of towers) {
+                const dx = powerUp.x - tower.x;
+                const dy = powerUp.y - tower.y;
+                if (Math.sqrt(dx * dx + dy * dy) < 30) {
+                    powerUp.collect();
+                    gameState.powerUps.splice(i, 1);
+                    break;
+                }
+            }
+        }
         
         document.getElementById('zombiesRemaining').textContent = `Zombies: ${zombies.length}`;
     }
     
+    // Draw explosions
+    explosions.forEach(explosion => explosion.draw());
+    
     // Draw particles
     particles.forEach(particle => particle.draw());
     
-    // Draw bullets with trail effect
+    // Draw bullets
     bullets.forEach(bullet => {
-        const gradient = ctx.createRadialGradient(bullet.x, bullet.y, 0, bullet.x, bullet.y, 6);
-        gradient.addColorStop(0, '#ffff00');
-        gradient.addColorStop(1, '#ff8800');
+        const gradient = ctx.createRadialGradient(bullet.x, bullet.y, 0, bullet.x, bullet.y, 7);
+        if (bullet.freeze) {
+            gradient.addColorStop(0, '#00bfff');
+            gradient.addColorStop(1, '#0080ff');
+        } else {
+            gradient.addColorStop(0, '#ffff00');
+            gradient.addColorStop(1, '#ff8800');
+        }
         ctx.fillStyle = gradient;
         ctx.beginPath();
-        ctx.arc(bullet.x, bullet.y, 5, 0, Math.PI * 2);
+        ctx.arc(bullet.x, bullet.y, 6, 0, Math.PI * 2);
         ctx.fill();
     });
+    
+    // Draw power-ups
+    gameState.powerUps.forEach(powerUp => powerUp.draw());
     
     // Draw towers
     towers.forEach(tower => tower.draw());
@@ -589,7 +859,6 @@ function gameLoop() {
         const mx = canvas.mouseX || 0;
         const my = canvas.mouseY || 0;
         
-        // Check if valid position
         let valid = true;
         for (let i = 0; i < path.length - 1; i++) {
             const p1 = path[i];
@@ -600,20 +869,28 @@ function gameLoop() {
                 break;
             }
         }
+        
+        for (const tower of towers) {
+            const dx = mx - tower.x;
+            const dy = my - tower.y;
+            if (Math.sqrt(dx * dx + dy * dy) < 50) {
+                valid = false;
+                break;
+            }
+        }
 
-        ctx.strokeStyle = valid ? 'rgba(0, 255, 0, 0.5)' : 'rgba(255, 0, 0, 0.5)';
-        ctx.lineWidth = 2;
+        ctx.strokeStyle = valid ? 'rgba(0, 255, 0, 0.6)' : 'rgba(255, 0, 0, 0.6)';
+        ctx.lineWidth = 3;
         ctx.setLineDash([5, 5]);
         ctx.beginPath();
         ctx.arc(mx, my, stats.range, 0, Math.PI * 2);
         ctx.stroke();
         ctx.setLineDash([]);
         
-        // Draw preview tower
         ctx.globalAlpha = 0.7;
         ctx.fillStyle = stats.color;
         ctx.beginPath();
-        ctx.arc(mx, my, 22, 0, Math.PI * 2);
+        ctx.arc(mx, my, 24, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
     }
@@ -627,10 +904,21 @@ canvas.addEventListener('click', (e) => {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     
+    // Check power-up collection
+    for (let i = gameState.powerUps.length - 1; i >= 0; i--) {
+        const powerUp = gameState.powerUps[i];
+        const dx = x - powerUp.x;
+        const dy = y - powerUp.y;
+        if (Math.sqrt(dx * dx + dy * dy) < powerUp.radius) {
+            powerUp.collect();
+            gameState.powerUps.splice(i, 1);
+            return;
+        }
+    }
+    
     if (gameState.placingTower && gameState.selectedTower) {
         const stats = towerTypes[gameState.selectedTower];
         if (gameState.money >= stats.cost) {
-            // Check if position is valid
             let valid = true;
             for (let i = 0; i < path.length - 1; i++) {
                 const p1 = path[i];
@@ -642,7 +930,6 @@ canvas.addEventListener('click', (e) => {
                 }
             }
             
-            // Check if too close to other towers
             for (const tower of towers) {
                 const dx = x - tower.x;
                 const dy = y - tower.y;
@@ -658,12 +945,11 @@ canvas.addEventListener('click', (e) => {
                 gameState.placingTower = false;
                 gameState.selectedTower = null;
                 document.querySelectorAll('.tower-option').forEach(opt => opt.classList.remove('selected'));
-                createParticles(x, y, '#00ff00', 8);
+                createParticles(x, y, '#00ff00', 10);
                 updateUI();
             }
         }
     } else {
-        // Select tower
         let found = false;
         for (let i = towers.length - 1; i >= 0; i--) {
             const tower = towers[i];
@@ -682,7 +968,6 @@ canvas.addEventListener('click', (e) => {
     }
 });
 
-// Mouse move for tower placement preview
 canvas.addEventListener('mousemove', (e) => {
     const rect = canvas.getBoundingClientRect();
     canvas.mouseX = e.clientX - rect.left;
@@ -713,15 +998,29 @@ document.getElementById('pauseBtn').addEventListener('click', () => {
     document.getElementById('pauseBtn').textContent = gameState.paused ? 'Resume' : 'Pause';
 });
 document.getElementById('speedBtn').addEventListener('click', () => {
-    gameState.gameSpeed = gameState.gameSpeed === 1 ? 2 : 1;
+    gameState.gameSpeed = gameState.gameSpeed === 1 ? 2 : gameState.gameSpeed === 2 ? 3 : 1;
     document.getElementById('speedBtn').textContent = `Speed: ${gameState.gameSpeed}x`;
 });
 
 document.getElementById('upgradeBtn').addEventListener('click', () => {
     if (gameState.selectedTower && gameState.selectedTower instanceof Tower) {
         if (gameState.selectedTower.upgrade()) {
-            floatingTexts.push(new FloatingText(gameState.selectedTower.x, gameState.selectedTower.y - 30, 'UPGRADED!', '#00ff00'));
+            // Already shows floating text in upgrade method
         }
+    }
+});
+
+document.getElementById('sellBtn').addEventListener('click', () => {
+    if (gameState.selectedTower && gameState.selectedTower instanceof Tower) {
+        const refund = Math.floor(towerTypes[gameState.selectedTower.type].cost * 0.7);
+        gameState.money += refund;
+        const index = towers.indexOf(gameState.selectedTower);
+        if (index > -1) {
+            createParticles(gameState.selectedTower.x, gameState.selectedTower.y, '#ff0000', 15);
+            towers.splice(index, 1);
+        }
+        gameState.selectedTower = null;
+        updateUI();
     }
 });
 
@@ -762,13 +1061,21 @@ function distanceToLineSegment(px, py, x1, y1, x2, y2) {
 }
 
 function endGame() {
+    const isNewHigh = setHighScore(gameState.score);
     document.getElementById('finalWave').textContent = gameState.wave - 1;
     document.getElementById('finalScore').textContent = gameState.score.toLocaleString();
+    if (isNewHigh) {
+        document.getElementById('newHighScore').style.display = 'block';
+    }
     document.getElementById('gameOver').classList.remove('hidden');
 }
 
 function showVictory() {
+    const isNewHigh = setHighScore(gameState.score);
     document.getElementById('victoryScore').textContent = gameState.score.toLocaleString();
+    if (isNewHigh) {
+        document.getElementById('victoryNewHigh').style.display = 'block';
+    }
     document.getElementById('victory').classList.remove('hidden');
 }
 
