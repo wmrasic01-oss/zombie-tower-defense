@@ -771,10 +771,10 @@ function startWave() {
     document.getElementById('waveStatus').textContent = `Wave ${gameState.wave} in progress`;
     updateWavePreview();
     
-    // Check wave completion periodically
-    const checkWaveComplete = setInterval(() => {
-        if (!gameState.waveActive && zombies.length === 0) {
-            clearInterval(checkWaveComplete);
+    // Check wave completion
+    const completeWave = () => {
+        if (gameState.waveActive && zombies.length === 0) {
+            gameState.waveActive = false;
             const bonus = 120 + gameState.wave * 20;
             gameState.wave++;
             gameState.money += bonus;
@@ -787,24 +787,21 @@ function startWave() {
                 updateWavePreview();
             }
         }
+    };
+    
+    // Check periodically and with timeout
+    const checkInterval = setInterval(() => {
+        if (!gameState.waveActive) {
+            clearInterval(checkInterval);
+            return;
+        }
+        completeWave();
     }, 500);
     
-    // Fallback timeout
     setTimeout(() => {
-        clearInterval(checkWaveComplete);
-        gameState.waveActive = false;
-        if (zombies.length === 0) {
-            const bonus = 120 + gameState.wave * 20;
-            gameState.wave++;
-            gameState.money += bonus;
-            floatingTexts.push(new FloatingText(canvas.width / 2, 100, `Wave Complete! +$${bonus}`, '#00ff00'));
-            updateUI();
-            if (gameState.wave > gameState.maxWaves) {
-                showVictory();
-            } else {
-                document.getElementById('waveStatus').textContent = `Wave ${gameState.wave} ready`;
-                updateWavePreview();
-            }
+        clearInterval(checkInterval);
+        if (gameState.waveActive) {
+            completeWave();
         }
     }, spawnDelay + 5000);
 }
@@ -1012,15 +1009,6 @@ function gameLoop() {
                     gameState.powerUps.splice(i, 1);
                     collected = true;
                     break;
-                }
-            }
-            
-            // Also check if clicked (manual collection)
-            if (!collected && canvas.mouseX && canvas.mouseY) {
-                const dx = powerUp.x - canvas.mouseX;
-                const dy = powerUp.y - canvas.mouseY;
-                if (Math.sqrt(dx * dx + dy * dy) < powerUp.radius + 10) {
-                    // Will be handled in click handler
                 }
             }
         }
