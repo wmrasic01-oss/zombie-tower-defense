@@ -172,7 +172,7 @@ class PowerUp {
     }
 
     update() {
-        this.life -= 0.016;
+        this.life -= 0.016 * gameState.gameSpeed;
         this.rotation += 0.1;
         this.pulse = Math.sin(Date.now() / 200) * 0.2 + 1;
         return this.life > 0;
@@ -232,10 +232,10 @@ class Particle {
     }
 
     update() {
-        this.x += this.vx;
-        this.y += this.vy;
+        this.x += this.vx * gameState.gameSpeed;
+        this.y += this.vy * gameState.gameSpeed;
         this.life -= this.decay;
-        this.vy += 0.1;
+        this.vy += 0.1 * gameState.gameSpeed;
         this.vx *= 0.98;
         return this.life > 0;
     }
@@ -263,7 +263,7 @@ class FloatingText {
     }
 
     update() {
-        this.y += this.vy;
+        this.y += this.vy * gameState.gameSpeed;
         this.life -= 0.02;
         this.size += 0.2;
         return this.life > 0;
@@ -771,7 +771,27 @@ function startWave() {
     document.getElementById('waveStatus').textContent = `Wave ${gameState.wave} in progress`;
     updateWavePreview();
     
+    // Check wave completion periodically
+    const checkWaveComplete = setInterval(() => {
+        if (!gameState.waveActive && zombies.length === 0) {
+            clearInterval(checkWaveComplete);
+            const bonus = 120 + gameState.wave * 20;
+            gameState.wave++;
+            gameState.money += bonus;
+            floatingTexts.push(new FloatingText(canvas.width / 2, 100, `Wave Complete! +$${bonus}`, '#00ff00'));
+            updateUI();
+            if (gameState.wave > gameState.maxWaves) {
+                showVictory();
+            } else {
+                document.getElementById('waveStatus').textContent = `Wave ${gameState.wave} ready`;
+                updateWavePreview();
+            }
+        }
+    }, 500);
+    
+    // Fallback timeout
     setTimeout(() => {
+        clearInterval(checkWaveComplete);
         gameState.waveActive = false;
         if (zombies.length === 0) {
             const bonus = 120 + gameState.wave * 20;
@@ -786,7 +806,7 @@ function startWave() {
                 updateWavePreview();
             }
         }
-    }, spawnDelay + 3000);
+    }, spawnDelay + 5000);
 }
 
 // Update Wave Preview
@@ -869,7 +889,9 @@ function gameLoop() {
         // Update bullets
         for (let i = bullets.length - 1; i >= 0; i--) {
             const bullet = bullets[i];
-            if (!bullet.target || bullet.target.health <= 0) {
+            
+            // Check if target is still valid (exists in zombies array)
+            if (!bullet.target || bullet.target.health <= 0 || zombies.indexOf(bullet.target) === -1) {
                 bullets.splice(i, 1);
                 continue;
             }
@@ -878,10 +900,17 @@ function gameLoop() {
             const dy = bullet.target.y - bullet.y;
             const dist = Math.sqrt(dx * dx + dy * dy);
             
+            // Check if bullet went off screen
+            if (bullet.x < -50 || bullet.x > canvas.width + 50 || bullet.y < -50 || bullet.y > canvas.height + 50) {
+                bullets.splice(i, 1);
+                continue;
+            }
+            
             if (dist < 10) {
                 // Hit target
                 const hitX = bullet.target.x;
                 const hitY = bullet.target.y;
+                const targetStillAlive = zombies.indexOf(bullet.target) !== -1;
                 
                 // Cannon tower creates explosion
                 if (bullet.type === 'cannon') {
@@ -889,13 +918,17 @@ function gameLoop() {
                     explosions.push(new Explosion(hitX, hitY, bullet.splashRadius, splashDamage));
                     createParticles(hitX, hitY, '#ff6b35', 25);
                     
-                    // Damage all zombies in splash radius
-                    for (const zombie of zombies) {
+                    // Damage all zombies in splash radius (including primary target)
+                    const zombiesToCheck = [...zombies]; // Copy array to avoid modification during iteration
+                    for (const zombie of zombiesToCheck) {
+                        if (zombies.indexOf(zombie) === -1) continue; // Skip if already removed
+                        
                         const dx = zombie.x - hitX;
                         const dy = zombie.y - hitY;
                         const splashDist = Math.sqrt(dx * dx + dy * dy);
                         if (splashDist < bullet.splashRadius) {
-                            const damage = bullet.damage * (1 - splashDist / bullet.splashRadius);
+                            // Primary target gets full damage, others get splash
+                            const damage = (zombie === bullet.target) ? bullet.damage : bullet.damage * (1 - splashDist / bullet.splashRadius) * bullet.splashDamage;
                             if (zombie.takeDamage(damage)) {
                                 gameState.money += zombie.reward;
                                 gameState.score += zombie.reward * 10;
@@ -915,8 +948,8 @@ function gameLoop() {
                         }
                     }
                 } else {
-                    // Regular bullet
-                    if (bullet.target.takeDamage(bullet.damage)) {
+                    // Regular bullet - only damage if target still exists
+                    if (targetStillAlive && bullet.target.takeDamage(bullet.damage)) {
                         // Zombie killed
                         gameState.money += bullet.target.reward;
                         gameState.score += bullet.target.reward * 10;
@@ -942,11 +975,16 @@ function gameLoop() {
             }
         }
 
-        // Update particles
+        // Update particles (limit to prevent performance issues)
         for (let i = particles.length - 1; i >= 0; i--) {
-            if (!particles[i].update()) {
+            if (!particles[i].update() || particles.length > 500) {
                 particles.splice(i, 1);
             }
+        }
+        
+        // Limit bullets to prevent performance issues
+        if (bullets.length > 200) {
+            bullets.splice(0, bullets.length - 200);
         }
 
         // Update floating texts
@@ -958,20 +996,31 @@ function gameLoop() {
 
         // Update power-ups
         for (let i = gameState.powerUps.length - 1; i >= 0; i--) {
-            if (!gameState.powerUps[i].update()) {
+            const powerUp = gameState.powerUps[i];
+            if (!powerUp.update()) {
                 gameState.powerUps.splice(i, 1);
                 continue;
             }
             
-            // Check collection
-            const powerUp = gameState.powerUps[i];
+            // Check collection by towers (automatic)
+            let collected = false;
             for (const tower of towers) {
                 const dx = powerUp.x - tower.x;
                 const dy = powerUp.y - tower.y;
-                if (Math.sqrt(dx * dx + dy * dy) < 30) {
+                if (Math.sqrt(dx * dx + dy * dy) < 35) {
                     powerUp.collect();
                     gameState.powerUps.splice(i, 1);
+                    collected = true;
                     break;
+                }
+            }
+            
+            // Also check if clicked (manual collection)
+            if (!collected && canvas.mouseX && canvas.mouseY) {
+                const dx = powerUp.x - canvas.mouseX;
+                const dy = powerUp.y - canvas.mouseY;
+                if (Math.sqrt(dx * dx + dy * dy) < powerUp.radius + 10) {
+                    // Will be handled in click handler
                 }
             }
         }
@@ -1102,6 +1151,11 @@ canvas.addEventListener('click', (e) => {
                 }
             }
             
+            // Check if within canvas bounds
+            if (x < 30 || x > canvas.width - 30 || y < 30 || y > canvas.height - 30) {
+                valid = false;
+            }
+            
             if (valid) {
                 towers.push(new Tower(x, y, gameState.selectedTower));
                 gameState.money -= stats.cost;
@@ -1110,6 +1164,9 @@ canvas.addEventListener('click', (e) => {
                 document.querySelectorAll('.tower-option').forEach(opt => opt.classList.remove('selected'));
                 createParticles(x, y, '#00ff00', 10);
                 updateUI();
+            } else {
+                // Show error feedback
+                floatingTexts.push(new FloatingText(x, y, 'Invalid Position!', '#ff0000'));
             }
         }
     } else {
@@ -1161,8 +1218,10 @@ document.getElementById('pauseBtn').addEventListener('click', () => {
     document.getElementById('pauseBtn').textContent = gameState.paused ? 'Resume' : 'Pause';
 });
 document.getElementById('speedBtn').addEventListener('click', () => {
+    if (gameState.paused) return; // Can't change speed while paused
     gameState.gameSpeed = gameState.gameSpeed === 1 ? 2 : gameState.gameSpeed === 2 ? 3 : 1;
     document.getElementById('speedBtn').textContent = `Speed: ${gameState.gameSpeed}x`;
+    floatingTexts.push(new FloatingText(canvas.width / 2, canvas.height / 2, `Speed: ${gameState.gameSpeed}x`, '#00bfff'));
 });
 
 document.getElementById('upgradeBtn').addEventListener('click', () => {
@@ -1241,6 +1300,28 @@ function showVictory() {
     }
     document.getElementById('victory').classList.remove('hidden');
 }
+
+// Prevent context menu on right click (better mobile experience)
+canvas.addEventListener('contextmenu', (e) => {
+    e.preventDefault();
+});
+
+// Touch support for mobile
+canvas.addEventListener('touchstart', (e) => {
+    e.preventDefault();
+    const touch = e.touches[0];
+    const rect = canvas.getBoundingClientRect();
+    const x = touch.clientX - rect.left;
+    const y = touch.clientY - rect.top;
+    
+    // Simulate click
+    const clickEvent = new MouseEvent('click', {
+        clientX: touch.clientX,
+        clientY: touch.clientY,
+        bubbles: true
+    });
+    canvas.dispatchEvent(clickEvent);
+});
 
 // Initialize
 updateUI();
